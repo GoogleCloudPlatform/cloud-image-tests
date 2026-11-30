@@ -26,13 +26,13 @@ import (
 	"time"
 
 	osconfigalpha "cloud.google.com/go/osconfig/apiv1alpha"
+	osconfigv1alphapb "cloud.google.com/go/osconfig/apiv1alpha/osconfigpb"
 	osconfig "cloud.google.com/go/osconfig/apiv1beta"
+	osconfigpb "cloud.google.com/go/osconfig/apiv1beta/osconfigpb"
 	computeDaisy "github.com/GoogleCloudPlatform/compute-daisy/compute"
 	"github.com/google/go-cmp/cmp"
 	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/compute/v1"
-	osconfigv1alphapb "google.golang.org/genproto/googleapis/cloud/osconfig/v1alpha"
-	osconfigpb "google.golang.org/genproto/googleapis/cloud/osconfig/v1beta"
 )
 
 func deleteEverything(any) bool { return true }

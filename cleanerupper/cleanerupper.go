@@ -27,14 +27,14 @@ import (
 	"time"
 
 	osconfigV1alpha "cloud.google.com/go/osconfig/apiv1alpha"
+	osconfigv1alphapb "cloud.google.com/go/osconfig/apiv1alpha/osconfigpb"
 	osconfig "cloud.google.com/go/osconfig/apiv1beta"
+	osconfigpb "cloud.google.com/go/osconfig/apiv1beta/osconfigpb"
 	daisyCompute "github.com/GoogleCloudPlatform/compute-daisy/compute"
 	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
-	osconfigv1alphapb "google.golang.org/genproto/googleapis/cloud/osconfig/v1alpha"
-	osconfigpb "google.golang.org/genproto/googleapis/cloud/osconfig/v1beta"
 )
 
 const keepLabel = "do-not-delete"
