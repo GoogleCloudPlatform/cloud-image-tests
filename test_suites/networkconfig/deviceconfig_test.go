@@ -16,7 +16,7 @@
 package networkconfig
 
 import (
-	_ "embed"
+	"context"
 	"fmt"
 	fs "io/fs"
 	"os"
@@ -32,7 +32,6 @@ import (
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils/networkutils"
 	"github.com/google/go-cmp/cmp"
-	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 
@@ -54,9 +53,6 @@ var (
 	txQueueRe     = regexp.MustCompile(`tx-(\d+)`)
 	idpfTxRxIRQRe = regexp.MustCompile(`.*TxRx-(\d+)`)
 )
-
-//go:embed config_expectations/config_expectations.textproto
-var configExpectationsBytes []byte
 
 type systemKey struct {
 	machineType string
@@ -607,25 +603,10 @@ func thisSystemConfig(mdsIfaces []networkutils.NetworkInterface) (*pb.SystemConf
 	}.Build(), nil
 }
 
-func TestDeviceConfig(t *testing.T) {
-	ctx := utils.Context(t)
-
-	var configExpectations pb.ConfigExpectations
-	if err := prototext.Unmarshal(configExpectationsBytes, &configExpectations); err != nil {
-		t.Fatalf("failed to unmarshal embedded config expectations: %v", err)
-	}
-
-	mdsIfaces, err := networkutils.ListMDSIfaces(ctx)
-	switch {
-	case err != nil:
-		t.Fatalf("ListMDSIfaces(ctx) = err %v want nil", err)
-	case len(mdsIfaces) == 0:
-		t.Fatalf("no network interfaces found in metadata")
-	}
-
+func expectedSystemConfig(ctx context.Context, configExpectations *pb.ConfigExpectations, mdsIfaces []networkutils.NetworkInterface) (*pb.SystemConfig, error) {
 	machineTypePath, err := utils.GetMetadata(ctx, "instance", "machine-type")
 	if err != nil {
-		t.Fatalf("failed to get machine type: %v", err)
+		return nil, fmt.Errorf("getting machine type: %w", err)
 	}
 	machineType := filepath.Base(machineTypePath)
 
@@ -637,13 +618,66 @@ func TestDeviceConfig(t *testing.T) {
 	kernelVersionCmd := exec.CommandContext(ctx, "uname", "-r")
 	kernelVersionOut, err := kernelVersionCmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("error getting kernel version: %v", err)
+		return nil, fmt.Errorf("getting kernel version: %w", err)
 	}
 	kernelVersion := strings.TrimSpace(string(kernelVersionOut))
 
-	wantSystemConfig, err := expectedConfigForMachine(&configExpectations, machineType, nicTypes, kernelVersion)
+	wantSystemConfig, err := expectedConfigForMachine(configExpectations, machineType, nicTypes, kernelVersion)
 	if err != nil {
-		t.Fatalf("expectedConfigForMachine(&configExpectations, %q, %v, %q) = err: %v, want nil", machineType, nicTypes, kernelVersion, err)
+		return nil, fmt.Errorf("expectedConfigForMachine(%q, %v, %q): %w", machineType, nicTypes, kernelVersion, err)
+	}
+	return wantSystemConfig, nil
+}
+
+func TestDeviceConfig(t *testing.T) {
+	ctx := utils.Context(t)
+
+	configExpectations, err := parseConfigExpectations()
+	if err != nil {
+		t.Fatalf("parseConfigExpectations() = err %v want nil", err)
+	}
+
+	mdsIfaces, err := networkutils.ListMDSIfaces(ctx)
+	switch {
+	case err != nil:
+		t.Fatalf("ListMDSIfaces(ctx) = err %v want nil", err)
+	case len(mdsIfaces) == 0:
+		t.Fatalf("no network interfaces found in metadata")
+	}
+
+	// Look up the expected system config using the full metadata NIC list first,
+	// since config_expectations keys machine entries by all attached NIC types
+	// (including IRDMA).
+	wantSystemConfig, err := expectedSystemConfig(ctx, configExpectations, mdsIfaces)
+	if err != nil {
+		t.Fatalf("expectedSystemConfig(ctx, configExpectations, mdsIfaces) = err: %v, want nil", err)
+	}
+
+	constraints, err := guestOSConstraints(ctx, configExpectations.GetGuestOsConstraints())
+	if err != nil {
+		t.Fatalf("guestOSConstraints(ctx, ...) = err: %v, want nil", err)
+	}
+
+	// IRDMA devices have undefined behavior on guest OSes without an IRDMA
+	// driver (the guest binds them as generic IDPF without InfiniBand), so
+	// remove them from both wantSystemConfig and gotSystemConfig before diffing.
+	if !constraints.GetIncludesIrdmaDriver() {
+		wantSystemConfig = proto.CloneOf(wantSystemConfig)
+		wantSystemConfig.SetNics(slices.DeleteFunc(wantSystemConfig.GetNics(), func(nic *pb.NicExpectation) bool {
+			return nic.GetType() == networkutils.NICTypeIRDMA
+		}))
+		// Filtering mdsIfaces removes IRDMA devices from gotSystemConfig because
+		// thisSystemConfig only inspects interfaces in mdsIfaces (looked up by MAC)
+		// rather than enumerating /sys/class/net. GCE metadata still reports
+		// NICTypeIRDMA even when the guest lacks an IRDMA driver, so dropping them
+		// here avoids probing them or reporting them as unexpected IDPF devices.
+		mdsIfaces = slices.DeleteFunc(mdsIfaces, func(iface networkutils.NetworkInterface) bool {
+			if iface.NICType == networkutils.NICTypeIRDMA {
+				t.Logf("Skipping IRDMA interface %s: guest OS does not include an IRDMA driver", iface.MAC)
+				return true
+			}
+			return false
+		})
 	}
 
 	gotSystemConfig, err := thisSystemConfig(mdsIfaces)

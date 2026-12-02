@@ -32,8 +32,22 @@ func TestNICNames(t *testing.T) {
 		t.Fatalf("no network interfaces found in metadata")
 	}
 
+	configExpectations, err := parseConfigExpectations()
+	if err != nil {
+		t.Fatalf("parseConfigExpectations() = err %v want nil", err)
+	}
+	constraints, err := guestOSConstraints(ctx, configExpectations.GetGuestOsConstraints())
+	if err != nil {
+		t.Fatalf("guestOSConstraints(ctx, ...) = err: %v, want nil", err)
+	}
+
 	seenIfaceNames := make(map[string]bool)
 	for _, mdsIface := range mdsIfaces {
+		if mdsIface.NICType == networkutils.NICTypeIRDMA && !constraints.GetIncludesIrdmaDriver() {
+			t.Logf("Skipping IRDMA interface %s: guest OS does not include an IRDMA driver", mdsIface.MAC)
+			continue
+		}
+
 		systemIface, err := utils.GetInterfaceByMAC(mdsIface.MAC)
 		if err != nil {
 			t.Errorf("GetInterfaceByMAC(%q) = err %v want nil", mdsIface.MAC, err)
