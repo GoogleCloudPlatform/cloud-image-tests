@@ -77,7 +77,7 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 	if err := vm1.SetPrivateIP(network2, vm1Config.ip); err != nil {
 		return err
 	}
-	vm1.RunTests("TestStaticIP|TestSendPing|TestDHCP|TestDefaultMTU|TestNTP")
+	vm1.RunTests("TestStaticIP|TestSendPing|TestDHCP|TestDefaultMTU|TestNTP|TestMlx5UnmanagedConfig")
 
 	multinictests := "TestWaitForPing"
 	// TODO(b/485679396): Remove this skip once the bug is fixed.
