@@ -646,28 +646,28 @@ config_expectations: {
   }
 }
 config_expectations: {
-  description: "A4 High bare metal machine with 2 IDPF and 8 MRDMA NICs"
+  description: "A4 High bare metal machine with 2 IDPF NICs"
   machine_type: "a4-highgpu-8g-metal-cc"
   nics: {
     type: "IDPF"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 irq_cpulist: "1" xps_cpulist: "0-13" }
-    tx_queues: { index: 1 irq_cpulist: "2" xps_cpulist: "14-27" }
-    tx_queues: { index: 2 irq_cpulist: "3" xps_cpulist: "28-41" }
-    tx_queues: { index: 3 irq_cpulist: "4" xps_cpulist: "42-55" }
-    tx_queues: { index: 4 irq_cpulist: "5" xps_cpulist: "112-125" }
-    tx_queues: { index: 5 irq_cpulist: "6" xps_cpulist: "126-139" }
-    tx_queues: { index: 6 irq_cpulist: "7" xps_cpulist: "140-153" }
-    tx_queues: { index: 7 irq_cpulist: "8" xps_cpulist: "154-167" }
-    tx_queues: { index: 8 irq_cpulist: "9" xps_cpulist: "56-69" }
-    tx_queues: { index: 9 irq_cpulist: "10" xps_cpulist: "70-83" }
-    tx_queues: { index: 10 irq_cpulist: "11" xps_cpulist: "84-97" }
-    tx_queues: { index: 11 irq_cpulist: "12" xps_cpulist: "98-111" }
-    tx_queues: { index: 12 irq_cpulist: "13" xps_cpulist: "168-181" }
-    tx_queues: { index: 13 irq_cpulist: "14" xps_cpulist: "182-195" }
-    tx_queues: { index: 14 irq_cpulist: "15" xps_cpulist: "196-209" }
-    tx_queues: { index: 15 irq_cpulist: "16" xps_cpulist: "210-223" }
+    tx_ring_size: 4096
+    rx_ring_size: 4096
+    tx_queues: { index: 0 irq_cpulist: "1" xps_cpulist: "0-14" }
+    tx_queues: { index: 1 irq_cpulist: "2" xps_cpulist: "15-29" }
+    tx_queues: { index: 2 irq_cpulist: "3" xps_cpulist: "30-44" }
+    tx_queues: { index: 3 irq_cpulist: "4" xps_cpulist: "45-59" }
+    tx_queues: { index: 4 irq_cpulist: "5" xps_cpulist: "120-134" }
+    tx_queues: { index: 5 irq_cpulist: "6" xps_cpulist: "135-149" }
+    tx_queues: { index: 6 irq_cpulist: "7" xps_cpulist: "150-164" }
+    tx_queues: { index: 7 irq_cpulist: "8" xps_cpulist: "165-179" }
+    tx_queues: { index: 8 irq_cpulist: "9" xps_cpulist: "60-74" }
+    tx_queues: { index: 9 irq_cpulist: "10" xps_cpulist: "75-89" }
+    tx_queues: { index: 10 irq_cpulist: "11" xps_cpulist: "90-104" }
+    tx_queues: { index: 11 irq_cpulist: "12" xps_cpulist: "105-119" }
+    tx_queues: { index: 12 irq_cpulist: "13" xps_cpulist: "180-194" }
+    tx_queues: { index: 13 irq_cpulist: "14" xps_cpulist: "195-209" }
+    tx_queues: { index: 14 irq_cpulist: "15" xps_cpulist: "210-224" }
+    tx_queues: { index: 15 irq_cpulist: "16" xps_cpulist: "225-239" }
     rx_queues: { index: 0 irq_cpulist: "1" }
     rx_queues: { index: 1 irq_cpulist: "2" }
     rx_queues: { index: 2 irq_cpulist: "3" }
@@ -687,168 +687,40 @@ config_expectations: {
   }
   nics: {
     type: "IDPF"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 irq_cpulist: "56" xps_cpulist: "0-13" }
-    tx_queues: { index: 1 irq_cpulist: "57" xps_cpulist: "14-27" }
-    tx_queues: { index: 2 irq_cpulist: "58" xps_cpulist: "28-41" }
-    tx_queues: { index: 3 irq_cpulist: "59" xps_cpulist: "42-55" }
-    tx_queues: { index: 4 irq_cpulist: "60" xps_cpulist: "112-125" }
-    tx_queues: { index: 5 irq_cpulist: "61" xps_cpulist: "126-139" }
-    tx_queues: { index: 6 irq_cpulist: "62" xps_cpulist: "140-153" }
-    tx_queues: { index: 7 irq_cpulist: "63" xps_cpulist: "154-167" }
-    tx_queues: { index: 8 irq_cpulist: "64" xps_cpulist: "56-69" }
-    tx_queues: { index: 9 irq_cpulist: "65" xps_cpulist: "70-83" }
-    tx_queues: { index: 10 irq_cpulist: "66" xps_cpulist: "84-97" }
-    tx_queues: { index: 11 irq_cpulist: "67" xps_cpulist: "98-111" }
-    tx_queues: { index: 12 irq_cpulist: "68" xps_cpulist: "168-181" }
-    tx_queues: { index: 13 irq_cpulist: "69" xps_cpulist: "182-195" }
-    tx_queues: { index: 14 irq_cpulist: "70" xps_cpulist: "196-209" }
-    tx_queues: { index: 15 irq_cpulist: "71" xps_cpulist: "210-223" }
-    rx_queues: { index: 0 irq_cpulist: "56" }
-    rx_queues: { index: 1 irq_cpulist: "57" }
-    rx_queues: { index: 2 irq_cpulist: "58" }
-    rx_queues: { index: 3 irq_cpulist: "59" }
-    rx_queues: { index: 4 irq_cpulist: "60" }
-    rx_queues: { index: 5 irq_cpulist: "61" }
-    rx_queues: { index: 6 irq_cpulist: "62" }
-    rx_queues: { index: 7 irq_cpulist: "63" }
-    rx_queues: { index: 8 irq_cpulist: "64" }
-    rx_queues: { index: 9 irq_cpulist: "65" }
-    rx_queues: { index: 10 irq_cpulist: "66" }
-    rx_queues: { index: 11 irq_cpulist: "67" }
-    rx_queues: { index: 12 irq_cpulist: "68" }
-    rx_queues: { index: 13 irq_cpulist: "69" }
-    rx_queues: { index: 14 irq_cpulist: "70" }
-    rx_queues: { index: 15 irq_cpulist: "71" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "10" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "10" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "10" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "10" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "66" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "66" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "66" }
-  }
-  nics: {
-    type: "MRDMA"
-    tx_ring_size: 1024
-    rx_ring_size: 1024
-    tx_queues: { index: 0 xps_cpulist: "0-21" }
-    tx_queues: { index: 1 xps_cpulist: "22-43" }
-    tx_queues: { index: 2 xps_cpulist: "44-55,112-121" }
-    tx_queues: { index: 3 xps_cpulist: "122-143" }
-    tx_queues: { index: 4 xps_cpulist: "144-167" }
-    tx_queues: { index: 5 xps_cpulist: "56-77" }
-    tx_queues: { index: 6 xps_cpulist: "78-99" }
-    tx_queues: { index: 7 xps_cpulist: "100-111,168-177" }
-    tx_queues: { index: 8 xps_cpulist: "178-199" }
-    tx_queues: { index: 9 xps_cpulist: "200-223" }
-    tx_queues: { index: 10 xps_cpulist: "66" }
+    tx_ring_size: 4096
+    rx_ring_size: 4096
+    tx_queues: { index: 0 irq_cpulist: "60" xps_cpulist: "0-14" }
+    tx_queues: { index: 1 irq_cpulist: "61" xps_cpulist: "15-29" }
+    tx_queues: { index: 2 irq_cpulist: "62" xps_cpulist: "30-44" }
+    tx_queues: { index: 3 irq_cpulist: "63" xps_cpulist: "45-59" }
+    tx_queues: { index: 4 irq_cpulist: "64" xps_cpulist: "120-134" }
+    tx_queues: { index: 5 irq_cpulist: "65" xps_cpulist: "135-149" }
+    tx_queues: { index: 6 irq_cpulist: "66" xps_cpulist: "150-164" }
+    tx_queues: { index: 7 irq_cpulist: "67" xps_cpulist: "165-179" }
+    tx_queues: { index: 8 irq_cpulist: "68" xps_cpulist: "60-74" }
+    tx_queues: { index: 9 irq_cpulist: "69" xps_cpulist: "75-89" }
+    tx_queues: { index: 10 irq_cpulist: "70" xps_cpulist: "90-104" }
+    tx_queues: { index: 11 irq_cpulist: "71" xps_cpulist: "105-119" }
+    tx_queues: { index: 12 irq_cpulist: "72" xps_cpulist: "180-194" }
+    tx_queues: { index: 13 irq_cpulist: "73" xps_cpulist: "195-209" }
+    tx_queues: { index: 14 irq_cpulist: "74" xps_cpulist: "210-224" }
+    tx_queues: { index: 15 irq_cpulist: "75" xps_cpulist: "225-239" }
+    rx_queues: { index: 0 irq_cpulist: "60" }
+    rx_queues: { index: 1 irq_cpulist: "61" }
+    rx_queues: { index: 2 irq_cpulist: "62" }
+    rx_queues: { index: 3 irq_cpulist: "63" }
+    rx_queues: { index: 4 irq_cpulist: "64" }
+    rx_queues: { index: 5 irq_cpulist: "65" }
+    rx_queues: { index: 6 irq_cpulist: "66" }
+    rx_queues: { index: 7 irq_cpulist: "67" }
+    rx_queues: { index: 8 irq_cpulist: "68" }
+    rx_queues: { index: 9 irq_cpulist: "69" }
+    rx_queues: { index: 10 irq_cpulist: "70" }
+    rx_queues: { index: 11 irq_cpulist: "71" }
+    rx_queues: { index: 12 irq_cpulist: "72" }
+    rx_queues: { index: 13 irq_cpulist: "73" }
+    rx_queues: { index: 14 irq_cpulist: "74" }
+    rx_queues: { index: 15 irq_cpulist: "75" }
   }
 }
 config_expectations: {
