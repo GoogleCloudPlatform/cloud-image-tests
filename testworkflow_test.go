@@ -18,11 +18,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils"
 	daisy "github.com/GoogleCloudPlatform/compute-daisy"
@@ -1452,4 +1454,371 @@ func TestAppendCreateVMStep_SpecificReservationAndMachineType(t *testing.T) {
 			t.Errorf("instBeta.Scheduling.ProvisioningModel = %q, want empty string after ForceMachineType and finalizeWorkflows", instBeta.Scheduling.ProvisioningModel)
 		}
 	})
+}
+
+func TestNewTestWorkflowSkipsZonesWithoutMachineType(t *testing.T) {
+	// us-central1-f does not offer c4a-standard-4 and us-west1-b does not exist.
+	srv, client, err := daisycompute.NewTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/projects/fake-project":
+			fmt.Fprint(w, `{"Name":"fake-project"}`)
+		case "/projects/fake-cloud/global/images/fakeos-arm":
+			fmt.Fprint(w, `{"Name":"fakeos-arm", "Architecture":"ARM64"}`)
+		case "/projects/fake-project/zones/us-central1-f", "/projects/fake-project/zones/us-east4-a":
+			fmt.Fprintf(w, `{"Name":%q}`, path.Base(r.URL.Path))
+		case "/projects/fake-project/zones/us-east4-a/machineTypes/c4a-standard-4":
+			fmt.Fprint(w, `{"Name":"c4a-standard-4"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("daisycompute.NewTestClient() failed: %v", err)
+	}
+	defer srv.Close()
+
+	tests := []struct {
+		name      string
+		zones     []string
+		wantZones []string // opts.Zones after the call; the workflow uses the first one
+		wantErr   bool
+	}{
+		{
+			name:      "uses_next_zone_with_machine_type",
+			zones:     []string{"us-central1-f", "us-east4-a", "us-west1-b"},
+			wantZones: []string{"us-east4-a", "us-west1-b"},
+		},
+		{
+			name:    "fails_when_no_zone_has_machine_type",
+			zones:   []string{"us-central1-f", "us-west1-b"},
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := &TestWorkflowOpts{
+				Client:     client,
+				Name:       "ssh",
+				Image:      "projects/fake-cloud/global/images/fakeos-arm",
+				Timeout:    "20m",
+				Project:    "fake-project",
+				Zone:       tc.zones[0],
+				Zones:      tc.zones,
+				ARM64Shape: "c4a-standard-4",
+			}
+			twf, err := NewTestWorkflow(opts, nil)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("NewTestWorkflow(zones: %v) succeeded, want error", tc.zones)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("NewTestWorkflow(zones: %v) failed: %v", tc.zones, err)
+			}
+			if diff := cmp.Diff(tc.wantZones, opts.Zones); diff != "" {
+				t.Errorf("NewTestWorkflow(zones: %v) opts.Zones diff (-want +got):\n%s", tc.zones, diff)
+			}
+			if want := tc.wantZones[0]; twf.wf.Zone != want || twf.Zone.Name != want {
+				t.Errorf("NewTestWorkflow(zones: %v) workflow zone = %q, compute zone = %q, want %q", tc.zones, twf.wf.Zone, twf.Zone.Name, want)
+			}
+		})
+	}
+}
+
+func TestRunTestWorkflowWithRetries(t *testing.T) {
+	// us-central1-f does not offer e2-standard-4.
+	srv, client, err := daisycompute.NewTestClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/projects/fake-project":
+			fmt.Fprint(w, `{"Name":"fake-project"}`)
+		case "/projects/fake-cloud/global/images/fakeos":
+			fmt.Fprint(w, `{"Name":"fakeos", "Architecture":"X86_64"}`)
+		case "/projects/fake-project/zones/us-central1-b", "/projects/fake-project/zones/us-central1-f", "/projects/fake-project/zones/us-east4-a":
+			fmt.Fprintf(w, `{"Name":%q}`, path.Base(r.URL.Path))
+		case "/projects/fake-project/zones/us-central1-b/machineTypes/e2-standard-4", "/projects/fake-project/zones/us-east4-a/machineTypes/e2-standard-4":
+			fmt.Fprint(w, `{"Name":"e2-standard-4"}`)
+		case "/projects/fake-project/aggregated/instances", "/projects/fake-project/aggregated/disks", "/projects/fake-project/aggregated/subnetworks":
+			// Lists made by cleanTestWorkflow between runs.
+			fmt.Fprint(w, `{"items":{}}`)
+		case "/projects/fake-project/global/networks", "/projects/fake-project/global/firewalls", "/projects/fake-project/global/routes":
+			fmt.Fprint(w, `{"items":[]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("daisycompute.NewTestClient() failed: %v", err)
+	}
+	defer srv.Close()
+
+	// The workflows below run one after another and share stockouts, the same
+	// way workflows running in parallel in RunTests do.
+	stockouts := newZoneStockouts()
+	metrics := newTestMetrics(3)
+	steps := []struct {
+		name  string
+		zones []string
+		full  []string // zones that report a stockout
+		want  []string // zones the workflow ran in, in order
+	}{
+		{
+			// Runs out in us-central1-b, skips us-central1-f because it lacks
+			// e2-standard-4, and passes in us-east4-a.
+			name:  "ssh",
+			zones: []string{"us-central1-b", "us-central1-f", "us-east4-a"},
+			full:  []string{"us-central1-b"},
+			want:  []string{"us-central1-b", "us-east4-a"},
+		},
+		{
+			// Does not try us-central1-b, where ssh just ran out.
+			name:  "metadata",
+			zones: []string{"us-central1-b", "us-central1-f", "us-east4-a"},
+			want:  []string{"us-east4-a"},
+		},
+		{
+			// Runs out in us-east4-a. us-central1-b is the only zone left, so it
+			// is tried even though ssh ran out there, and it passes.
+			name:  "network",
+			zones: []string{"us-east4-a", "us-central1-b"},
+			full:  []string{"us-east4-a"},
+			want:  []string{"us-east4-a", "us-central1-b"},
+		},
+	}
+	for _, step := range steps {
+		twf, err := NewTestWorkflow(&TestWorkflowOpts{
+			Client:   client,
+			Name:     step.name,
+			Image:    "projects/fake-cloud/global/images/fakeos",
+			Timeout:  "20m",
+			Project:  "fake-project",
+			Zone:     step.zones[0],
+			Zones:    step.zones,
+			X86Shape: "e2-standard-4",
+		}, func(w *TestWorkflow) error {
+			_, err := w.CreateTestVM("vm")
+			return err
+		})
+		if err != nil {
+			t.Fatalf("NewTestWorkflow(%s) failed: %v", step.name, err)
+		}
+		if err := twf.SetupFunc(twf); err != nil {
+			t.Fatalf("SetupFunc(%s) failed: %v", step.name, err)
+		}
+		twf.wf.Project = "fake-project"
+		if err := finalizeWorkflows(t.Context(), []*TestWorkflow{twf}, "gs://bucket", "/tmp"); err != nil {
+			t.Fatalf("finalizeWorkflows(%s) failed: %v", step.name, err)
+		}
+
+		var ran []string
+		run := func(_ context.Context, wf *daisy.Workflow) error {
+			ran = append(ran, wf.Zone)
+			// Like daisy's wf.Run, rewrite the VM machine type into a full URL.
+			vm := wf.Steps[createVMsStepName].CreateInstances.Instances[0]
+			vm.MachineType = fmt.Sprintf("projects/%s/zones/%s/machineTypes/%s", wf.Project, wf.Zone, path.Base(vm.MachineType))
+			if slices.Contains(step.full, wf.Zone) {
+				return fmt.Errorf("ZONE_RESOURCE_POOL_EXHAUSTED in %s", wf.Zone)
+			}
+			return nil
+		}
+		if _, _, err := runTestWorkflowWithRetries(t.Context(), twf, metrics, stockouts, "gs://bucket", "/tmp", run); err != nil {
+			t.Fatalf("runTestWorkflowWithRetries(%s) failed: %v", step.name, err)
+		}
+		if diff := cmp.Diff(step.want, ran); diff != "" {
+			t.Errorf("runTestWorkflowWithRetries(%s) zones run (-want +got):\n%s", step.name, diff)
+		}
+	}
+
+	// network passed in us-central1-b after the ssh stockout there, so that
+	// stockout is cleared. The network stockout in us-east4-a is kept.
+	if got := stockouts.nextZone("fake-project", "e2-standard-4", []string{"us-east4-a", "us-central1-b"}, nil); got != "us-central1-b" {
+		t.Errorf("stockouts.nextZone() after all steps = %q, want us-central1-b", got)
+	}
+
+	errCases := []struct {
+		name           string
+		zones          []string
+		runErrs        map[string]error
+		wantSubstr     string
+		wantSetupError bool
+	}{
+		{
+			name:           "stockout_with_retry_setup_error",
+			zones:          []string{"us-central1-b", "us-central1-f"},
+			runErrs:        map[string]error{"us-central1-b": fmt.Errorf("ZONE_RESOURCE_POOL_EXHAUSTED")},
+			wantSubstr:     "ZONE_RESOURCE_POOL_EXHAUSTED",
+			wantSetupError: true,
+		},
+		{
+			name:  "stockout_without_setup_error",
+			zones: []string{"us-central1-b", "us-east4-a"},
+			runErrs: map[string]error{
+				"us-central1-b": fmt.Errorf("ZONE_RESOURCE_POOL_EXHAUSTED"),
+				"us-east4-a":    fmt.Errorf("ZONE_RESOURCE_POOL_EXHAUSTED"),
+			},
+			wantSubstr:     "ZONE_RESOURCE_POOL_EXHAUSTED",
+			wantSetupError: false,
+		},
+		{
+			name:  "non_stockout_after_setup_skip",
+			zones: []string{"us-central1-b", "us-central1-f", "us-east4-a"},
+			runErrs: map[string]error{
+				"us-central1-b": fmt.Errorf("ZONE_RESOURCE_POOL_EXHAUSTED"),
+				"us-east4-a":    fmt.Errorf("test failed"),
+			},
+			wantSubstr:     "test failed",
+			wantSetupError: false,
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			twf, err := NewTestWorkflow(&TestWorkflowOpts{
+				Client:   client,
+				Name:     tc.name,
+				Image:    "projects/fake-cloud/global/images/fakeos",
+				Timeout:  "20m",
+				Project:  "fake-project",
+				Zone:     tc.zones[0],
+				Zones:    tc.zones,
+				X86Shape: "e2-standard-4",
+			}, func(w *TestWorkflow) error {
+				_, err := w.CreateTestVM("vm")
+				return err
+			})
+			if err != nil {
+				t.Fatalf("NewTestWorkflow() failed: %v", err)
+			}
+			if err := twf.SetupFunc(twf); err != nil {
+				t.Fatalf("SetupFunc() failed: %v", err)
+			}
+			twf.wf.Project = "fake-project"
+			if err := finalizeWorkflows(t.Context(), []*TestWorkflow{twf}, "gs://bucket", "/tmp"); err != nil {
+				t.Fatalf("finalizeWorkflows() failed: %v", err)
+			}
+			_, _, err = runTestWorkflowWithRetries(t.Context(), twf, newTestMetrics(1), newZoneStockouts(), "gs://bucket", "/tmp", func(_ context.Context, wf *daisy.Workflow) error {
+				return tc.runErrs[wf.Zone]
+			})
+			if err == nil {
+				t.Fatalf("runTestWorkflowWithRetries(zones: %v) = nil, want error containing %q", tc.zones, tc.wantSubstr)
+			}
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Errorf("runTestWorkflowWithRetries(zones: %v) err = %q, want substring %q", tc.zones, err, tc.wantSubstr)
+			}
+			hasSetupErr := strings.Contains(err.Error(), "retry setup also failed")
+			if hasSetupErr != tc.wantSetupError {
+				t.Errorf("runTestWorkflowWithRetries(zones: %v) err = %q, has retry setup error = %v, want %v", tc.zones, err, hasSetupErr, tc.wantSetupError)
+			}
+		})
+	}
+}
+
+func TestZoneStockoutsClear(t *testing.T) {
+	k := stockoutKey{project: "fake-project", zone: "us-central1-b", machineType: "e2-standard-4"}
+	zones := []string{"us-central1-b", "us-east4-a"}
+
+	tests := []struct {
+		name   string
+		add    bool
+		offset time.Duration
+		want   string
+	}{
+		{
+			name:   "keeps_stockout_recorded_after_start",
+			add:    true,
+			offset: -time.Second,
+			want:   "us-east4-a",
+		},
+		{
+			name:   "clears_stockout_recorded_before_start",
+			add:    true,
+			offset: time.Second,
+			want:   "us-central1-b",
+		},
+		{
+			name: "ignores_missing_key",
+			want: "us-central1-b",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newZoneStockouts()
+			if tc.add {
+				s.add(k)
+			}
+			s.clear(k, time.Now().Add(tc.offset))
+			if got := s.nextZone(k.project, k.machineType, zones, nil); got != tc.want {
+				t.Errorf("nextZone() after clear(offset=%v) = %q, want %q", tc.offset, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStockoutMachineType(t *testing.T) {
+	tests := []struct {
+		name string
+		step *daisy.Step
+		want string
+	}{
+		{
+			name: "v1_instance_url",
+			step: &daisy.Step{
+				CreateInstances: &daisy.CreateInstances{
+					Instances: []*daisy.Instance{
+						{Instance: compute.Instance{MachineType: "projects/p/zones/z/machineTypes/c3-standard-4"}},
+					},
+				},
+			},
+			want: "c3-standard-4",
+		},
+		{
+			name: "v1_instance_empty_machine_type_falls_back",
+			step: &daisy.Step{
+				CreateInstances: &daisy.CreateInstances{
+					Instances: []*daisy.Instance{
+						{Instance: compute.Instance{Name: "vm1"}},
+					},
+				},
+			},
+			want: "n1-standard-1",
+		},
+		{
+			name: "beta_instance_url",
+			step: &daisy.Step{
+				CreateInstances: &daisy.CreateInstances{
+					InstancesBeta: []*daisy.InstanceBeta{
+						{Instance: computeBeta.Instance{MachineType: "projects/p/zones/z/machineTypes/c3d-standard-4"}},
+					},
+				},
+			},
+			want: "c3d-standard-4",
+		},
+		{
+			name: "beta_instance_empty_machine_type_falls_back",
+			step: &daisy.Step{
+				CreateInstances: &daisy.CreateInstances{
+					InstancesBeta: []*daisy.InstanceBeta{
+						{Instance: computeBeta.Instance{Name: "vm1"}},
+					},
+				},
+			},
+			want: "n1-standard-1",
+		},
+		{
+			name: "no_create_vms_step_falls_back",
+			want: "n1-standard-1",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			twf := NewTestWorkflowForUnitTest("test", "image", "30m")
+			twf.MachineType = &compute.MachineType{Name: "n1-standard-1"}
+			if tc.step != nil {
+				twf.wf.Steps[createVMsStepName] = tc.step
+			}
+			if got := stockoutMachineType(twf); got != tc.want {
+				t.Errorf("stockoutMachineType(%s) = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
 }
