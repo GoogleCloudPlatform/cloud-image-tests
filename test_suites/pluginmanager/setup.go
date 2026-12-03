@@ -54,6 +54,9 @@ const (
 //   - The guest agent on the image has the plugin manager (ggactl_plugin).
 //   - The VM service account may create VM extension policies and the project
 //     has the extension's APIs enabled (test_suites/README.md).
+//
+// TestSetup also leaves the test out on machine types with bundled Local SSD
+// (hasBundledLocalSSD), because the reboot step cannot stop those VMs.
 var vmExtUnsupportedImages = []struct {
 	reason string
 	match  func(image string) bool
@@ -101,6 +104,13 @@ func isSLES16(image string) bool {
 	return strings.Contains(image, "sles-16") || strings.Contains(image, "sles-sap-16")
 }
 
+// hasBundledLocalSSD reports machine types that always come with Local SSD,
+// such as c3-standard-88-lssd, u4c-highcpu-120-lssd-metal,
+// z4d-highmem-384-standardlssd, and the Z3 series.
+func hasBundledLocalSSD(machineType string) bool {
+	return strings.Contains(machineType, "lssd") || strings.HasPrefix(machineType, "z3-")
+}
+
 // TestSetup sets up the test workflow.
 func TestSetup(t *imagetest.TestWorkflow) error {
 	defaultVM, err := t.CreateTestVM("plugincleanup")
@@ -134,6 +144,13 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 			return err
 		}
 		disableACSVM.RunTests("TestACSDisabled")
+	}
+
+	// Skip TestVMExtensionLifecycle on Local SSD machine types such as the
+	// baremetal u4c-highcpu-120-lssd-metal: its reboot uses a Daisy stop that
+	// cannot set discard-local-ssd, so GCE rejects it.
+	if t.MachineType != nil && hasBundledLocalSSD(t.MachineType.Name) {
+		return nil
 	}
 
 	// A label only this VM carries, so policies from other runs in the zone
