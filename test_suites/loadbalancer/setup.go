@@ -35,8 +35,7 @@ var (
 	l7backendVM1IP4addr = "10.1.2.30"
 	l7backendVM2IP4addr = "10.1.2.40"
 
-	l3clientVMip4addr = "10.1.2.50"
-	l7clientVMip4addr = "10.1.2.60"
+	clientVMIP4addr = "10.1.2.50"
 )
 
 // TestSetup sets up the test workflow.
@@ -101,17 +100,13 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 	if err := mkbackend("l3backend2", l3backendVM2IP4addr, "TestL3Backend"); err != nil {
 		return err
 	}
-	if err := mkclient("l3client", l3clientVMip4addr, "TestL3Client"); err != nil {
-		return err
-	}
-
 	if err := mkbackend("l7backend1", l7backendVM1IP4addr, "TestL7Backend"); err != nil {
 		return err
 	}
 	if err := mkbackend("l7backend2", l7backendVM2IP4addr, "TestL7Backend"); err != nil {
 		return err
 	}
-	if err := mkclient("l7client", l7clientVMip4addr, "TestL7Client"); err != nil {
+	if err := mkclient("client", clientVMIP4addr, "^(TestL3Client|TestL7Client)$"); err != nil {
 		return err
 	}
 	return nil

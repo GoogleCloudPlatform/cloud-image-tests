@@ -16,6 +16,7 @@ package loadbalancer
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,7 +35,23 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var client = http.Client{Timeout: 5 * time.Second}
+var (
+	client            = http.Client{Timeout: 5 * time.Second}
+	setupFirewallOnce sync.Once
+	setupFirewallErr  error
+)
+
+// TestMain raises -test.parallel from 1 to 2 so TestL3Client and TestL7Client
+// run concurrently on 1-vCPU default shapes without starving L7's backend timeout.
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if f := flag.Lookup("test.parallel"); f != nil && f.Value.String() == "1" {
+		if err := flag.Set("test.parallel", "2"); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to set test.parallel: %v\n", err)
+		}
+	}
+	os.Exit(m.Run())
+}
 
 // These functions only exist to make test result names less ambiguous. L3 LBs
 // create a route for the health check, so we check that here.
@@ -49,14 +66,21 @@ func TestL3Backend(t *testing.T) {
 func TestL7Backend(t *testing.T) { runBackend(t, true) }
 
 func setupFirewall(t *testing.T) {
+	t.Helper()
 	if utils.IsWindows() {
-		out, err := utils.RunPowershellCmd(`New-NetFirewallRule -DisplayName 'open8080inbound' -LocalPort 8080 -Action Allow -Profile 'Public' -Protocol TCP -Direction Inbound`)
-		if err != nil {
-			t.Fatalf("could not allow inbound traffic on port 8080: %s %s %v", out.Stdout, out.Stderr, err)
-		}
-		out, err = utils.RunPowershellCmd(`New-NetFirewallRule -DisplayName 'open8080outbound' -LocalPort 8080 -Action Allow -Profile 'Public' -Protocol TCP -Direction Outbound`)
-		if err != nil {
-			t.Fatalf("could not allow outbound traffic on port 8080: %s %s %v", out.Stdout, out.Stderr, err)
+		setupFirewallOnce.Do(func() {
+			out, err := utils.RunPowershellCmd(`New-NetFirewallRule -DisplayName 'open8080inbound' -LocalPort 8080 -Action Allow -Profile 'Public' -Protocol TCP -Direction Inbound`)
+			if err != nil {
+				setupFirewallErr = fmt.Errorf("allowing inbound traffic on port 8080: %s %s %v", out.Stdout, out.Stderr, err)
+				return
+			}
+			out, err = utils.RunPowershellCmd(`New-NetFirewallRule -DisplayName 'open8080outbound' -LocalPort 8080 -Action Allow -Profile 'Public' -Protocol TCP -Direction Outbound`)
+			if err != nil {
+				setupFirewallErr = fmt.Errorf("allowing outbound traffic on port 8080: %s %s %v", out.Stdout, out.Stderr, err)
+			}
+		})
+		if setupFirewallErr != nil {
+			t.Fatal(setupFirewallErr)
 		}
 	}
 }
@@ -342,7 +366,7 @@ func setupLoadBalancer(ctx context.Context, t *testing.T, lbType, backend1, back
 		t.Fatalf("%v", err)
 	}
 	region := path.Base(*zoneproto.Region)
-	hostname, err := os.Hostname()
+	instanceName, err := utils.GetInstanceName(ctx)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -366,13 +390,13 @@ func setupLoadBalancer(ctx context.Context, t *testing.T, lbType, backend1, back
 		}
 	}
 	network = *networkproto.SelfLink
-	hostname, _, _ = strings.Cut(hostname, ".")
-	negName := hostname + "-neg"
-	healthCheckName := hostname + "-httphealthcheck"
-	backendName := hostname + "-backend"
-	urlMapName := hostname + "-urlmap"
-	httpProxyName := hostname + "-httpproxy"
-	forwardingRuleName := hostname + "-forwardingrule"
+	prefix := strings.ToLower(lbType) + "-" + instanceName
+	negName := prefix + "-neg"
+	healthCheckName := prefix + "-httphealthcheck"
+	backendName := prefix + "-backend"
+	urlMapName := prefix + "-urlmap"
+	httpProxyName := prefix + "-httpproxy"
+	forwardingRuleName := prefix + "-forwardingrule"
 
 	t.Cleanup(func() {
 		ctx := context.TODO() // we want to fire off attempts to clean up even if the test context has expired
@@ -643,6 +667,7 @@ func checkGuestAgentRoutes(ctx context.Context, t *testing.T) {
 }
 
 func TestL3Client(t *testing.T) {
+	t.Parallel()
 	ctx := utils.Context(t)
 	setupFirewall(t)
 
@@ -658,6 +683,7 @@ func TestL3Client(t *testing.T) {
 }
 
 func TestL7Client(t *testing.T) {
+	t.Parallel()
 	ctx := utils.Context(t)
 	setupFirewall(t)
 
