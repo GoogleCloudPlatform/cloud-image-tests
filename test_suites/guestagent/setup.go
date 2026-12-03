@@ -130,12 +130,15 @@ func supportsWindowsDomainControllerRole(img *compute.Image) bool {
 // account refusal only exists in candidate and unstable package builds until
 // the updated google-compute-engine-windows package rolls out to public Windows
 // Server images (see TODO(b/507998440) in setupWindowsDCVM):
-//   - "guest-agent" in img.Name matches throwaway derivative images baked by
-//     the guest-package-build/build-guest-agent Concourse job.
+//   - "guest-agent" (excluding "guest-agent-stable") in img.Name matches
+//     throwaway derivative images baked by the candidate/dev Concourse jobs
+//     (build-guest-agent, build-guest-agent-dev). Images from
+//     build-guest-agent-stable carry the previous stable release for emergency
+//     roll-forward and do not contain unreleased candidate changes.
 //   - "gce-unstable-pkg-test-images" in img.SelfLink matches pre-release test
 //     images published to that project with unstable package repos enabled.
 func isGuestAgentCandidateOrUnstablePkgImage(img *compute.Image) bool {
-	return strings.Contains(img.Name, "guest-agent") ||
+	return (strings.Contains(img.Name, "guest-agent") && !strings.Contains(img.Name, "guest-agent-stable")) ||
 		strings.Contains(img.SelfLink, "gce-unstable-pkg-test-images")
 }
 
