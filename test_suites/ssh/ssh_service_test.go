@@ -18,10 +18,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GoogleCloudPlatform/cloud-image-tests/utils"
 )
 
 const (
@@ -33,6 +36,16 @@ const (
 // marks itself as ready only after the Google Guest Agent is ready.
 func TestSSHServiceStartsAfterGuestAgent(t *testing.T) {
 	ctx := context.Background()
+
+	// TODO(b/592852598): Remove once the gVNIC driver stops stalling on the
+	// unconfigured NICs of u4c metal machines.
+	machineTypePath, err := utils.GetMetadata(ctx, "instance", "machine-type")
+	if err != nil {
+		t.Fatalf("Failed to get machine type: %v", err)
+	}
+	if machineType := path.Base(machineTypePath); isU4CMetal(machineType) {
+		t.Skipf("Known issue on %s (b/592852598): the gVNIC driver waits ~40s on the 2 unconfigured NICs, so sshd can become ready before the guest agent.", machineType)
+	}
 
 	// Determine which guest agent service is active and get its timestamps
 	agentActiveService := guestAgentService
@@ -69,6 +82,12 @@ func TestSSHServiceStartsAfterGuestAgent(t *testing.T) {
 		t.Logf("PASS: SSH service (%s) became ready (%v) AFTER Guest Agent (%s) became ready (%v).",
 			sshService, sshReadyTime, agentActiveService, agentReadyTime)
 	}
+}
+
+// isU4CMetal reports U4C bare metal machine types, such as
+// u4c-highcpu-120-lssd-metal.
+func isU4CMetal(machineType string) bool {
+	return strings.HasPrefix(machineType, "u4c-") && strings.HasSuffix(machineType, "-metal")
 }
 
 // getServiceTimestamps queries systemd's DBus API to get the exact microsecond ActiveEnterTimestamp.
