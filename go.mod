@@ -3,14 +3,14 @@ module github.com/GoogleCloudPlatform/cloud-image-tests
 go 1.26.0
 
 require (
-	cloud.google.com/go/compute v1.64.0
+	cloud.google.com/go/compute v1.75.0
 	cloud.google.com/go/osconfig v1.24.1
 	cloud.google.com/go/oslogin v1.20.1
 	cloud.google.com/go/secretmanager v1.24.0
 	cloud.google.com/go/storage v1.71.1
 	github.com/GoogleCloudPlatform/compute-daisy v0.0.0-20261125211206-71822e9200d2
 	github.com/google/go-cmp v0.7.0
-	github.com/google/go-sev-guest v0.14.0
+	github.com/google/go-sev-guest v0.15.0
 	github.com/google/go-tdx-guest v0.3.1
 	github.com/google/uuid v1.6.0
 	github.com/googleapis/gax-go/v2 v2.27.0
