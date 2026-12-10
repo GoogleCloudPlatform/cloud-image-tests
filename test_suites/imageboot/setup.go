@@ -41,7 +41,6 @@ var sbUnsupported = []*regexp.Regexp{
 	regexp.MustCompile("rhel-10.*arm64.*"),
 	regexp.MustCompile("centos-stream-9.*arm64"),
 	regexp.MustCompile("centos-stream-10.*arm64.*"),
-	regexp.MustCompile("(sles-15|opensuse-leap).*arm64"), // https://bugzilla.suse.com/show_bug.cgi?id=1214761
 }
 
 // TestSetup sets up the test workflow.
