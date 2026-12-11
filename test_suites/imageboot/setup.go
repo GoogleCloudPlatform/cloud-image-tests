@@ -34,11 +34,11 @@ var sbUnsupported = []*regexp.Regexp{
 	regexp.MustCompile("windows-server-2012-r2-dc-core"), // Working but not easily testable and EOL in 1.5 months
 	regexp.MustCompile("rhel-10-2.*gvnic-baremetal"),     // OOT driver incompatible with Secure Boot policies
 	regexp.MustCompile("rhel-10-2.*oot-gve"),             // gVNIC BareMetal duplicate with different name
+	regexp.MustCompile("rhel-9-[024]-eus.*arm64"),        // RHEL 9.0-9.4 EUS never got an MSFT-signed ARM64 shim
 	// Temporary exceptions
 	// Waiting on MSFT signed shims:
 	regexp.MustCompile("rhel-8.*arm64"),
-	regexp.MustCompile("rhel-9.*arm64"), // https://issues.redhat.com/browse/RHEL-4326
-	regexp.MustCompile("rhel-10.*arm64.*"),
+	regexp.MustCompile("rhel-9-6-eus.*arm64"), // TODO(b/594469879): Remove once 9.6 EUS ships an MSFT-signed shim (https://issues.redhat.com/browse/RHEL-244669).
 	regexp.MustCompile("centos-stream-9.*arm64"),
 	regexp.MustCompile("centos-stream-10.*arm64.*"),
 }
