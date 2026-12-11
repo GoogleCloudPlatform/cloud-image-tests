@@ -126,10 +126,7 @@ func supportsWindowsDomainControllerRole(img *compute.Image) bool {
 }
 
 // isGuestAgentCandidateOrUnstablePkgImage reports whether img comes from a
-// pipeline that installs pre-release guest-agent packages. Domain Controller
-// account refusal only exists in candidate and unstable package builds until
-// the updated google-compute-engine-windows package rolls out to public Windows
-// Server images (see TODO(b/507998440) in setupWindowsDCVM):
+// pipeline that installs pre-release guest-agent packages:
 //   - "guest-agent" (excluding "guest-agent-stable") in img.Name matches
 //     throwaway derivative images baked by the candidate/dev Concourse jobs
 //     (build-guest-agent, build-guest-agent-dev). Images from
@@ -144,7 +141,6 @@ func isGuestAgentCandidateOrUnstablePkgImage(img *compute.Image) bool {
 
 func shouldRunWindowsDomainControllerTests(t *imagetest.TestWorkflow) bool {
 	return supportsWindowsDomainControllerRole(t.Image) &&
-		isGuestAgentCandidateOrUnstablePkgImage(t.Image) &&
 		t.ShouldRunTests(windowsDCTestName)
 }
 
@@ -152,9 +148,6 @@ func setupWindowsDCVM(t *imagetest.TestWorkflow, diskType string) error {
 	// Active Directory Domain Controller account tests require the
 	// AD-Domain-Services server role (not available on client, container, or
 	// SQL Server images).
-	// TODO(b/507998440): drop the guest-agent / gce-unstable-pkg-test-images
-	// image filter once the updated google-compute-engine-windows package
-	// reaches public Windows Server images.
 	if !shouldRunWindowsDomainControllerTests(t) {
 		return nil
 	}
