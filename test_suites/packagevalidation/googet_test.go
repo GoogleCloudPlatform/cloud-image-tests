@@ -15,6 +15,7 @@
 package packagevalidation
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -102,6 +103,46 @@ func TestGooGetAvailable(t *testing.T) {
 	utils.WindowsOnly(t)
 	command := fmt.Sprintf("%s available googet", googet)
 	utils.FailOnPowershellFail(command, "GooGet not available", t)
+}
+
+func TestGooGetRootPermissions(t *testing.T) {
+	utils.WindowsOnly(t)
+	if err := verifyGooGetPermissions(utils.Context(t)); err != nil {
+		t.Fatalf("verifyGooGetPermissions() = %v, want nil", err)
+	}
+}
+
+func TestGooGetReinstallRepairsPermissions(t *testing.T) {
+	utils.WindowsOnly(t)
+	ctx := utils.Context(t)
+	t.Cleanup(func() {
+		restoreCmd := fmt.Sprintf(
+			`icacls.exe 'C:\ProgramData\GooGet' '/inheritance:r' '/grant:r' '*%s:(OI)(CI)F' '/grant:r' '*%s:(OI)(CI)F' '/grant:r' '*%s:(OI)(CI)RX' '/L' '/Q'; exit $LASTEXITCODE`,
+			sidBuiltinAdministrators,
+			sidLocalSystem,
+			sidBuiltinUsers,
+		)
+		if status, err := utils.RunPowershellCmdWithEnv(ctx, restoreCmd); err != nil || status.Exitcode != 0 {
+			t.Errorf("Restoring C:\\ProgramData\\GooGet DACL failed (exit %d, err %v): stdout=%q stderr=%q", status.Exitcode, err, strings.TrimSpace(status.Stdout), strings.TrimSpace(status.Stderr))
+		}
+	})
+
+	enableCmd := `icacls.exe 'C:\ProgramData\GooGet' '/inheritance:e' '/L' '/Q'; exit $LASTEXITCODE`
+	if status, err := utils.RunPowershellCmdWithEnv(ctx, enableCmd); err != nil || status.Exitcode != 0 {
+		t.Fatalf("Error enabling inheritance on C:\\ProgramData\\GooGet (exit %d, err %v): stdout=%q stderr=%q", status.Exitcode, err, strings.TrimSpace(status.Stdout), strings.TrimSpace(status.Stderr))
+	}
+	if err := verifyGooGetPermissions(ctx); !errors.Is(err, errInheritanceEnabled) {
+		t.Fatalf("verifyGooGetPermissions() after enabling inheritance on C:\\ProgramData\\GooGet = %v, want %v", err, errInheritanceEnabled)
+	}
+
+	reinstallCmd := fmt.Sprintf("%s -noconfirm install -reinstall googet; exit $LASTEXITCODE", googet)
+	if status, err := utils.RunPowershellCmdWithEnv(ctx, reinstallCmd); err != nil || status.Exitcode != 0 {
+		t.Fatalf("Error reinstalling googet (exit %d, err %v): stdout=%q stderr=%q", status.Exitcode, err, strings.TrimSpace(status.Stdout), strings.TrimSpace(status.Stderr))
+	}
+
+	if err := verifyGooGetPermissions(ctx); err != nil {
+		t.Fatalf("verifyGooGetPermissions() after reinstalling googet = %v, want nil", err)
+	}
 }
 
 func TestSigned(t *testing.T) {
