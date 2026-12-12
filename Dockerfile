@@ -24,8 +24,10 @@ ENV GO111MODULE on
 RUN ./local_build.sh -o /out
 
 FROM debian:bookworm
-RUN apt-get update
-RUN apt-get install -y openssh-client ca-certificates
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-client ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
 COPY --from=builder /out/* /
 
 ENTRYPOINT ["/manager"]
