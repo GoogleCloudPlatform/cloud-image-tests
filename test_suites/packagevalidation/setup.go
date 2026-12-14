@@ -26,6 +26,12 @@ import (
 // Name is the name of the test package. It must match the directory name.
 var Name = "packagevalidation"
 
+const (
+	googetFunctionalityTests = "TestGooGetInstalled|TestGooGetAvailable|TestGooGetRootPermissions|TestSigned|TestRemoveInstall" +
+		"|TestPackagesInstalled|TestPackagesAvailable|TestPackagesSigned"
+	googetRepairTests = "TestGooGetReinstallRepairsPermissions"
+)
+
 // TestSetup sets up the test workflow.
 func TestSetup(t *imagetest.TestWorkflow) error {
 	vm1, err := t.CreateTestVM("installedPackages")
@@ -51,8 +57,12 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 		if err != nil {
 			return err
 		}
-		googetFunctionality.RunTests("TestGooGetInstalled|TestGooGetAvailable|TestSigned|TestRemoveInstall" +
-			"|TestPackagesInstalled|TestPackagesAvailable|TestPackagesSigned")
+		googetFunctionality.RunTests(googetFunctionalityTests)
+		googetRepair, err := t.CreateTestVM("googetRepair")
+		if err != nil {
+			return err
+		}
+		googetRepair.RunTests(googetRepairTests)
 		repomanagement, err := t.CreateTestVM("repomanagement")
 		if err != nil {
 			return err
