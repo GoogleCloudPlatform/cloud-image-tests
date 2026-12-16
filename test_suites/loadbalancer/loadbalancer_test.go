@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -135,7 +136,11 @@ func shouldSkipOnTimeout(ctx context.Context, t *testing.T, isL7 bool) bool {
 
 func runBackend(t *testing.T, isL7 bool) {
 	ctx := utils.Context(t)
-	tCtx, cancel := context.WithTimeout(ctx, 12*time.Minute)
+	backendTimeout := 12 * time.Minute
+	if !isL7 && utils.IsWindows() {
+		backendTimeout += 5 * time.Minute
+	}
+	tCtx, cancel := context.WithTimeout(ctx, backendTimeout)
 	t.Cleanup(cancel)
 
 	setupFirewall(t)
@@ -143,8 +148,10 @@ func runBackend(t *testing.T, isL7 bool) {
 	if err != nil {
 		t.Fatalf("could not get hostname: %v", err)
 	}
+	mux := http.NewServeMux()
 	srv := http.Server{
-		Addr: ":8080",
+		Addr:    ":8080",
+		Handler: mux,
 	}
 
 	var count int
@@ -156,7 +163,24 @@ func runBackend(t *testing.T, isL7 bool) {
 		close(stop)
 	})
 
-	http.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
+	if !isL7 && utils.IsWindows() {
+		mux.HandleFunc("/wipe-vip", func(w http.ResponseWriter, req *http.Request) {
+			if req.Method != http.MethodPost {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			if err := verifyWindowsVIPDriftRecovery(req.Context(), t, l3IlbIP4Addr); err != nil {
+				t.Errorf("Windows VIP drift recovery failed: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if _, err := io.WriteString(w, "ok"); err != nil {
+				t.Logf("Failed to write /wipe-vip response: %v", err)
+			}
+		})
+	}
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
 		if strings.Contains(req.Host, l3IlbIP4Addr) || strings.Contains(req.Host, l7IlbIP4Addr) {
 			t.Logf("[%v] Received request from load balancer: %s", time.Now(), req.Host)
 			c <- struct{}{}
@@ -677,9 +701,147 @@ func TestL3Client(t *testing.T) {
 
 	setupLoadBalancer(ctx, t, "L3", "l3backend1", "l3backend2", l3IlbIP4Addr)
 
+	if utils.IsWindows() {
+		verifyBackendVIPDriftRecovery(ctx, t, l3backendVM1IP4addr+":8080")
+	}
+
 	tCtx2, cancel2 := context.WithTimeout(ctx, 10*time.Minute)
 	t.Cleanup(cancel2)
 	checkBackendsInLoadBalancer(tCtx2, t, l3IlbIP4Addr+":8080", false)
+}
+
+func hasUnicastIP(vip string) (bool, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false, err
+	}
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if ok && ipNet.IP.String() == vip {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func waitForUnicastIP(ctx context.Context, vip string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		present, err := hasUnicastIP(vip)
+		if err != nil {
+			return fmt.Errorf("checking unicast IP %s: %w", vip, err)
+		}
+		if present {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out after %v waiting for unicast IP %s to be bound", timeout, vip)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func verifyWindowsVIPDriftRecovery(ctx context.Context, t *testing.T, vip string) error {
+	t.Helper()
+	vipAddr, err := netip.ParseAddr(vip)
+	if err != nil {
+		return fmt.Errorf("invalid VIP %q: %w", vip, err)
+	}
+	if !vipAddr.Is4() {
+		return fmt.Errorf("VIP %q is not an IPv4 address", vip)
+	}
+	vip = vipAddr.String()
+
+	t.Logf("[%v] Waiting for initial binding of L3 ILB VIP %s", time.Now(), vip)
+	if err := waitForUnicastIP(ctx, vip, 90*time.Second); err != nil {
+		return fmt.Errorf("initial VIP bind: %w", err)
+	}
+
+	const removeCmd = "Remove-NetIPAddress -AddressFamily IPv4 -IPAddress $env:CIT_VIP_ADDR -Confirm:$false -ErrorAction Stop"
+	var removed bool
+	for attempt := 1; attempt <= 3; attempt++ {
+		t.Logf("[%v] Removing L3 ILB VIP %s via Remove-NetIPAddress (attempt %d/3)", time.Now(), vip, attempt)
+		status, err := utils.RunPowershellCmdWithEnv(ctx, removeCmd, "CIT_VIP_ADDR="+vip)
+		if err != nil || status.Exitcode != 0 {
+			return fmt.Errorf("Remove-NetIPAddress(%s) failed (exit %d, err %v): stdout=%q stderr=%q", vip, status.Exitcode, err, strings.TrimSpace(status.Stdout), strings.TrimSpace(status.Stderr))
+		}
+		present, err := hasUnicastIP(vip)
+		if err != nil {
+			return fmt.Errorf("checking VIP removal: %w", err)
+		}
+		if !present {
+			removed = true
+			break
+		}
+		t.Logf("[%v] VIP %s is still bound after Remove-NetIPAddress attempt %d/3 (guest agent may have re-bound during PowerShell exit); retrying", time.Now(), vip, attempt)
+	}
+	if !removed {
+		return fmt.Errorf("VIP %s is still bound immediately after Remove-NetIPAddress", vip)
+	}
+
+	// Wait across at least one full 60s metadata hanging-GET poll cycle for the
+	// guest agent to detect the missing VIP and re-bind it without a restart.
+	t.Logf("[%v] Waiting up to 120s for guest agent to automatically re-bind VIP %s", time.Now(), vip)
+	if err := waitForUnicastIP(ctx, vip, 120*time.Second); err != nil {
+		return fmt.Errorf("VIP auto-recovery after wipe: %w", err)
+	}
+	t.Logf("[%v] Guest agent automatically re-bound L3 ILB VIP %s", time.Now(), vip)
+
+	iface, err := utils.GetInterface(ctx, 0)
+	if err != nil {
+		return fmt.Errorf("getting primary interface after VIP recovery: %w", err)
+	}
+	routeDeadline := time.Now().Add(15 * time.Second)
+	for {
+		routes, err := utils.GetGoogleRoutes(ctx, t, iface)
+		if err != nil {
+			return fmt.Errorf("getting routes after VIP recovery: %w", err)
+		}
+		for _, r := range routes {
+			prefix, err := netip.ParsePrefix(r)
+			if err == nil && prefix.Addr().String() == vip && prefix.Bits() == 32 {
+				t.Logf("[%v] Verified route %q present after VIP recovery", time.Now(), r)
+				return nil
+			}
+		}
+		if time.Now().After(routeDeadline) {
+			return fmt.Errorf("route for recovered VIP %s not found in %v", vip, routes)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func verifyBackendVIPDriftRecovery(ctx context.Context, t *testing.T, backendAddr string) {
+	t.Helper()
+	tCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	driftClient := &http.Client{}
+	req, err := http.NewRequestWithContext(tCtx, http.MethodPost, fmt.Sprintf("http://%s/wipe-vip", backendAddr), nil)
+	if err != nil {
+		t.Fatalf("failed to create /wipe-vip request to %s: %v", backendAddr, err)
+	}
+	resp, err := driftClient.Do(req)
+	if err != nil {
+		t.Fatalf("Windows VIP drift recovery request to %s failed: %v", backendAddr, err)
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Windows VIP drift recovery on %s returned status %d (readErr=%v): %s", backendAddr, resp.StatusCode, readErr, strings.TrimSpace(string(body)))
+	}
+	if readErr != nil {
+		t.Fatalf("reading /wipe-vip response from %s: %v", backendAddr, readErr)
+	}
+	t.Logf("[%v] Windows VIP drift recovery verified on backend %s", time.Now(), backendAddr)
 }
 
 func TestL7Client(t *testing.T) {
