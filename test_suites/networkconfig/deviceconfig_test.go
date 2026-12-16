@@ -368,7 +368,7 @@ func queueIndexToIRQs(irqs []int, queueCounts *networkutils.EthtoolQueueCounts) 
 	return irqCPUListsMap, nil
 }
 
-func deviceNICType(ifaceName string) (string, error) {
+func deviceNICType(ifaceName, mdsNICType string) (string, error) {
 	cmd := exec.Command("ethtool", "-i", ifaceName)
 	out, err := cmd.Output()
 	if err != nil {
@@ -389,19 +389,39 @@ func deviceNICType(ifaceName string) (string, error) {
 	case "gvnic":
 		return networkutils.NICTypeGVNIC, nil
 	case "idpf":
-		{
-			// This driver is used for both IDPF and IRDMA, but only IRDMA has the
-			// infiniband subdirectory. This is the same mechanism used by set_multiqueue.
-			hasInfiniband := utils.Exists(fmt.Sprintf("/sys/class/net/%s/device/infiniband", ifaceName), utils.TypeDir)
-			if hasInfiniband {
-				return networkutils.NICTypeIRDMA, nil
-			}
-			return networkutils.NICTypeIDPF, nil
+		// Both IDPF and IRDMA bind the idpf driver. Return the MDS NIC type
+		// when it matches one of those two so IRDMA interfaces stay classified
+		// as IRDMA even when the guest OS lacks an irdma driver.
+		if mdsNICType == networkutils.NICTypeIRDMA || mdsNICType == networkutils.NICTypeIDPF {
+			return mdsNICType, nil
 		}
+		return "", fmt.Errorf("idpf driver bound to unexpected MDS NIC type %q for %q", mdsNICType, ifaceName)
 	case "mlx5_core":
 		return networkutils.NICTypeMRDMA, nil
 	default:
 		return "", fmt.Errorf("unknown driver type %q", driver)
+	}
+}
+
+func checkIRDMADriverProbing(t *testing.T, mdsIfaces []networkutils.NetworkInterface) {
+	t.Helper()
+	for _, mdsIface := range mdsIfaces {
+		if mdsIface.NICType != networkutils.NICTypeIRDMA && mdsIface.NICType != networkutils.NICTypeIDPF {
+			continue
+		}
+		systemIface, err := utils.GetInterfaceByMAC(mdsIface.MAC)
+		if err != nil {
+			t.Errorf("GetInterfaceByMAC(%q) = err: %v, want nil", mdsIface.MAC, err)
+			continue
+		}
+		infinibandPath := fmt.Sprintf("/sys/class/net/%s/device/infiniband", systemIface.Name)
+		hasInfiniband := utils.Exists(infinibandPath, utils.TypeDir)
+		if mdsIface.NICType == networkutils.NICTypeIRDMA && !hasInfiniband {
+			t.Errorf("IRDMA interface %q (MAC %s) is missing %s", systemIface.Name, mdsIface.MAC, infinibandPath)
+		}
+		if mdsIface.NICType == networkutils.NICTypeIDPF && hasInfiniband {
+			t.Errorf("IDPF interface %q (MAC %s) unexpectedly exposes %s", systemIface.Name, mdsIface.MAC, infinibandPath)
+		}
 	}
 }
 
@@ -540,7 +560,7 @@ func thisSystemConfig(mdsIfaces []networkutils.NetworkInterface) (*pb.SystemConf
 		}
 		nicName := systemIface.Name
 
-		nicType, err := deviceNICType(nicName)
+		nicType, err := deviceNICType(nicName, mdsIface.NICType)
 		if err != nil {
 			return nil, fmt.Errorf("getting NIC type for %q: %w", nicName, err)
 		}
@@ -645,9 +665,6 @@ func TestDeviceConfig(t *testing.T) {
 		t.Fatalf("no network interfaces found in metadata")
 	}
 
-	// Look up the expected system config using the full metadata NIC list first,
-	// since config_expectations keys machine entries by all attached NIC types
-	// (including IRDMA).
 	wantSystemConfig, err := expectedSystemConfig(ctx, configExpectations, mdsIfaces)
 	if err != nil {
 		t.Fatalf("expectedSystemConfig(ctx, configExpectations, mdsIfaces) = err: %v, want nil", err)
@@ -658,26 +675,8 @@ func TestDeviceConfig(t *testing.T) {
 		t.Fatalf("guestOSConstraints(ctx, ...) = err: %v, want nil", err)
 	}
 
-	// IRDMA devices have undefined behavior on guest OSes without an IRDMA
-	// driver (the guest binds them as generic IDPF without InfiniBand), so
-	// remove them from both wantSystemConfig and gotSystemConfig before diffing.
-	if !constraints.GetIncludesIrdmaDriver() {
-		wantSystemConfig = proto.CloneOf(wantSystemConfig)
-		wantSystemConfig.SetNics(slices.DeleteFunc(wantSystemConfig.GetNics(), func(nic *pb.NicExpectation) bool {
-			return nic.GetType() == networkutils.NICTypeIRDMA
-		}))
-		// Filtering mdsIfaces removes IRDMA devices from gotSystemConfig because
-		// thisSystemConfig only inspects interfaces in mdsIfaces (looked up by MAC)
-		// rather than enumerating /sys/class/net. GCE metadata still reports
-		// NICTypeIRDMA even when the guest lacks an IRDMA driver, so dropping them
-		// here avoids probing them or reporting them as unexpected IDPF devices.
-		mdsIfaces = slices.DeleteFunc(mdsIfaces, func(iface networkutils.NetworkInterface) bool {
-			if iface.NICType == networkutils.NICTypeIRDMA {
-				t.Logf("Skipping IRDMA interface %s: guest OS does not include an IRDMA driver", iface.MAC)
-				return true
-			}
-			return false
-		})
+	if constraints.GetIncludesIrdmaDriver() {
+		checkIRDMADriverProbing(t, mdsIfaces)
 	}
 
 	gotSystemConfig, err := thisSystemConfig(mdsIfaces)
