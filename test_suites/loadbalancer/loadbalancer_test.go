@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -135,7 +136,11 @@ func shouldSkipOnTimeout(ctx context.Context, t *testing.T, isL7 bool) bool {
 
 func runBackend(t *testing.T, isL7 bool) {
 	ctx := utils.Context(t)
-	tCtx, cancel := context.WithTimeout(ctx, 12*time.Minute)
+	backendTimeout := 12 * time.Minute
+	if !isL7 && utils.IsWindows() {
+		backendTimeout += 5 * time.Minute
+	}
+	tCtx, cancel := context.WithTimeout(ctx, backendTimeout)
 	t.Cleanup(cancel)
 
 	setupFirewall(t)
@@ -143,8 +148,10 @@ func runBackend(t *testing.T, isL7 bool) {
 	if err != nil {
 		t.Fatalf("could not get hostname: %v", err)
 	}
+	mux := http.NewServeMux()
 	srv := http.Server{
-		Addr: ":8080",
+		Addr:    ":8080",
+		Handler: mux,
 	}
 
 	var count int
@@ -156,7 +163,15 @@ func runBackend(t *testing.T, isL7 bool) {
 		close(stop)
 	})
 
-	http.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
+	if !isL7 && utils.IsWindows() {
+		mux.HandleFunc("/wipe-vip", newWipeVIPHandler(
+			t.Logf,
+			func(err error) { t.Errorf("Windows VIP drift recovery failed: %v", err) },
+			func(ctx context.Context) error { return verifyWindowsVIPDriftRecovery(ctx, t, l3IlbIP4Addr) },
+		))
+	}
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
 		if strings.Contains(req.Host, l3IlbIP4Addr) || strings.Contains(req.Host, l7IlbIP4Addr) {
 			t.Logf("[%v] Received request from load balancer: %s", time.Now(), req.Host)
 			c <- struct{}{}
@@ -677,9 +692,58 @@ func TestL3Client(t *testing.T) {
 
 	setupLoadBalancer(ctx, t, "L3", "l3backend1", "l3backend2", l3IlbIP4Addr)
 
+	if utils.IsWindows() {
+		verifyBackendVIPDriftRecovery(ctx, t, l3backendVM1IP4addr+":8080")
+	}
+
 	tCtx2, cancel2 := context.WithTimeout(ctx, 10*time.Minute)
 	t.Cleanup(cancel2)
 	checkBackendsInLoadBalancer(tCtx2, t, l3IlbIP4Addr+":8080", false)
+}
+
+func verifyWindowsVIPDriftRecovery(ctx context.Context, t *testing.T, vip string) error {
+	t.Helper()
+	var iface net.Interface
+	var hasIface bool
+	checker := &vipDriftChecker{
+		interfaceAddrs: net.InterfaceAddrs,
+		runPowershell: func(ctx context.Context, command string, extraEnv ...string) (int, string, string, error) {
+			status, err := utils.RunPowershellCmdWithEnv(ctx, command, extraEnv...)
+			return status.Exitcode, status.Stdout, status.Stderr, err
+		},
+		routes: func(ctx context.Context) ([]string, error) {
+			if !hasIface {
+				var err error
+				iface, err = utils.GetInterface(ctx, 0)
+				if err != nil {
+					return nil, fmt.Errorf("getting primary interface: %w", err)
+				}
+				hasIface = true
+			}
+			return utils.GetGoogleRoutes(ctx, t, iface)
+		},
+		logf:            t.Logf,
+		now:             time.Now,
+		sleep:           sleepWithContext,
+		initialTimeout:  defaultInitialVIPTimeout,
+		recoveryTimeout: defaultVIPRecoveryTimeout,
+		routeTimeout:    defaultRouteCheckTimeout,
+		pollInterval:    defaultVIPPollInterval,
+		routeInterval:   defaultRoutePollInterval,
+		removeAttempts:  defaultRemoveVIPAttempts,
+	}
+	return checker.verify(ctx, vip)
+}
+
+func verifyBackendVIPDriftRecovery(ctx context.Context, t *testing.T, backendAddr string) {
+	t.Helper()
+	tCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	if err := triggerBackendVIPDriftRecovery(tCtx, &http.Client{}, backendAddr); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("[%v] Windows VIP drift recovery verified on backend %s", time.Now(), backendAddr)
 }
 
 func TestL7Client(t *testing.T) {
