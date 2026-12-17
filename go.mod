@@ -3,24 +3,24 @@ module github.com/GoogleCloudPlatform/cloud-image-tests
 go 1.26.0
 
 require (
-	cloud.google.com/go/compute v1.64.0
+	cloud.google.com/go/compute v1.76.0
 	cloud.google.com/go/osconfig v1.24.1
 	cloud.google.com/go/oslogin v1.20.1
-	cloud.google.com/go/secretmanager v1.24.0
+	cloud.google.com/go/secretmanager v1.25.0
 	cloud.google.com/go/storage v1.71.1
 	github.com/GoogleCloudPlatform/compute-daisy v0.0.0-20261125211206-71822e9200d2
 	github.com/google/go-cmp v0.7.0
-	github.com/google/go-sev-guest v0.14.0
+	github.com/google/go-sev-guest v0.15.0
 	github.com/google/go-tdx-guest v0.3.1
 	github.com/google/uuid v1.6.0
-	github.com/googleapis/gax-go/v2 v2.27.0
+	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/jstemmer/go-junit-report/v2 v2.1.0
 	github.com/xlzd/gotp v0.1.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/api v0.317.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.85.1
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/ini.v1 v1.68.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -63,9 +63,9 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
