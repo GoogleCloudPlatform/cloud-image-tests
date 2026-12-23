@@ -27,9 +27,9 @@ import (
 	"strings"
 	"testing"
 
+	// allowlist:crypto/md5
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils/exceptions"
-	// allowlist:crypto/md5
 )
 
 const (
