@@ -16,6 +16,7 @@ package packagevalidation
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -326,5 +327,39 @@ func TestWindowsCore(t *testing.T) {
 
 	if expectedCore != actualCore {
 		t.Fatalf("Image name and image do not have matching core values. Image Name: %s, WindowsInstallationType: %s", image, output.Stdout)
+	}
+}
+
+// installedSysprepVersion returns the build date (YYYYMMDD) of the installed
+// google-compute-engine-sysprep package.
+func installedSysprepVersion(t *testing.T) int {
+	t.Helper()
+	output, err := utils.RunPowershellCmd(`googet installed google-compute-engine-sysprep`)
+	if err != nil {
+		t.Fatalf("Error checking installed sysprep version: %v, stdout: %s stderr: %s", err, output.Stdout, output.Stderr)
+	}
+	buildDate, err := strconv.Atoi(regexp.MustCompile(`[0-9]{8}`).FindString(output.Stdout))
+	if err != nil {
+		t.Fatalf("Error parsing sysprep version from %q: %v", output.Stdout, err)
+	}
+	return buildDate
+}
+
+// TestStorNvmeIoTimeout checks the timeout after first boot, because sysprep
+// reinstalls the StorNVMe driver and resets the value to 10.
+func TestStorNvmeIoTimeout(t *testing.T) {
+	utils.WindowsOnly(t)
+	utils.Skip32BitWindows(t, "32-bit client images use an older sysprep that does not set the StorNVMe timeout.")
+	const firstFixedVersion = 20261211
+	if installed := installedSysprepVersion(t); installed < firstFixedVersion {
+		t.Skipf("sysprep %d does not set the StorNVMe timeout, need %d or later", installed, firstFixedVersion)
+	}
+
+	output, err := utils.RunPowershellCmd(`(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\stornvme\Parameters').IoTimeoutValue`)
+	if err != nil {
+		t.Fatalf("Error getting StorNVMe IoTimeoutValue: %v", err)
+	}
+	if timeout := strings.TrimSpace(output.Stdout); timeout != "240" {
+		t.Errorf("StorNVMe IoTimeoutValue = %q, want 240", timeout)
 	}
 }

@@ -18,8 +18,6 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -132,16 +130,7 @@ func TestGCESysprep(t *testing.T) {
 	if strings.TrimSpace(rdpFw.Stdout) == "" {
 		t.Errorf("could not find rdp firewall rule")
 	}
-	sysprepInstalled, err := utils.RunPowershellCmd(`googet installed google-compute-engine-sysprep`)
-	if err != nil {
-		t.Fatalf("could not check installed sysprep version: %v, stdoutput: %s stderr: %s", err, sysprepInstalled.Stdout, sysprepInstalled.Stderr)
-	}
-	// YYYYMMDD
-	sysprepVerRe := regexp.MustCompile("[0-9]{8}")
-	sysprepVer, err := strconv.Atoi(sysprepVerRe.FindString(sysprepInstalled.Stdout))
-	if err != nil {
-		t.Fatalf("could not determine value of sysprep version: %v", err)
-	}
+	sysprepVer := installedSysprepVersion(t)
 	if sysprepVer <= 20240122 {
 		t.Skipf("version %d of gcesysprep is too old to disable google_osconfig_agent when -NoShutdown is passed", sysprepVer)
 	}

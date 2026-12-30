@@ -82,7 +82,8 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 			}
 			windowsImageValidation.RunTests("TestAutoUpdateEnabled|TestNetworkConnecton|TestEmsEnabled" +
 				"|TestTimeZoneUTC|TestPowershellVersion|TestStartExe|TestDotNETVersion" +
-				"|TestServicesState|TestWindowsEdition|TestWindowsCore|TestServerGuiShell")
+				"|TestServicesState|TestWindowsEdition|TestWindowsCore|TestServerGuiShell" +
+				"|TestStorNvmeIoTimeout")
 			sysprepvm, err := t.CreateTestVM("gcesysprep")
 			if err != nil {
 				return err
