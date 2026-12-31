@@ -16,7 +16,7 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/jstemmer/go-junit-report/v2 v2.1.0
 	github.com/xlzd/gotp v0.1.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/api v0.319.0
